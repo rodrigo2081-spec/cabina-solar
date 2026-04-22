@@ -287,14 +287,18 @@ async function get(ruta) {
 // ============================================
 //   ESTADO LOCAL DEL CONTADOR
 // ============================================
-let contadorCorriendo = false;
-let contadorRestante  = 0;
-let contadorTotal     = 0;
-let contadorMinutos   = 0;
+let contadorCorriendo  = false;
+let contadorRestante   = 0;
+let contadorTotal      = 0;
+let contadorMinutos    = 0;
+let contadorTimestamp  = 0;  // momento en que se recibió el último valor del ESP32
+let contadorBaseValue  = 0;  // valor en ese momento
 
 function tickContador() {
   if (!contadorCorriendo) return;
-  contadorRestante = Math.max(0, contadorRestante - 1);
+  // Calcular restante real usando tiempo transcurrido desde última sync
+  const segundosTranscurridos = (Date.now() - contadorTimestamp) / 1000;
+  contadorRestante = Math.max(0, Math.round(contadorBaseValue - segundosTranscurridos));
   renderContador();
   if (contadorRestante <= 0) {
     contadorCorriendo = false;
@@ -332,6 +336,8 @@ async function iniciar(min) {
     if (!d.ok) { mostrarMsg('msg-wifi', d.error, true); return; }
     contadorCorriendo = true;
     contadorRestante  = min * 60;
+    contadorBaseValue = min * 60;
+    contadorTimestamp = Date.now();
     contadorTotal     = min * 60;
     contadorMinutos   = min;
     renderContador();
@@ -384,8 +390,10 @@ async function actualizarEstado() {
     if (d.corriendo) {
       contadorCorriendo = true;
       contadorRestante  = d.restante;
+      contadorBaseValue = d.restante;   // guardar valor base de esta sync
+      contadorTimestamp = Date.now();   // guardar momento de esta sync
       contadorMinutos   = d.minutos;
-      if (contadorTotal === 0) contadorTotal = d.minutos * 60;
+      contadorTotal     = d.minutos * 60;
       renderContador();
     } else {
       contadorCorriendo = false;
