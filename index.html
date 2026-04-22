@@ -285,13 +285,56 @@ async function get(ruta) {
 }
 
 // ============================================
+//   ESTADO LOCAL DEL CONTADOR
+// ============================================
+let contadorCorriendo = false;
+let contadorRestante  = 0;
+let contadorTotal     = 0;
+let contadorMinutos   = 0;
+
+function tickContador() {
+  if (!contadorCorriendo) return;
+  contadorRestante = Math.max(0, contadorRestante - 1);
+  renderContador();
+  if (contadorRestante <= 0) {
+    contadorCorriendo = false;
+    renderApagado();
+  }
+}
+
+function renderContador() {
+  const min = Math.floor(contadorRestante / 60);
+  const seg = contadorRestante % 60;
+  document.getElementById('tiempo-display').textContent = String(min).padStart(2,'0') + ':' + String(seg).padStart(2,'0');
+  document.getElementById('tiempo-display').className   = 'estado-numero';
+  document.getElementById('estado-label').textContent   = 'Corriendo — ' + contadorMinutos + ' min';
+  const pct = contadorTotal > 0 ? (contadorRestante / contadorTotal) * 100 : 0;
+  document.getElementById('barra').style.width = Math.max(0, pct) + '%';
+  ['btn5','btn10','btn15'].forEach(id => document.getElementById(id).classList.remove('activo'));
+  const btnId = 'btn' + contadorMinutos;
+  if (document.getElementById(btnId)) document.getElementById(btnId).classList.add('activo');
+}
+
+function renderApagado() {
+  document.getElementById('tiempo-display').textContent = '--:--';
+  document.getElementById('tiempo-display').className   = 'estado-numero apagado';
+  document.getElementById('estado-label').textContent   = 'Cabina apagada';
+  document.getElementById('barra').style.width          = '0%';
+  ['btn5','btn10','btn15'].forEach(id => document.getElementById(id).classList.remove('activo'));
+}
+
+// ============================================
 //   CONTROL CABINA
 // ============================================
 async function iniciar(min) {
   try {
     const d = await post('/api/iniciar', { minutos: min });
-    if (!d.ok) mostrarMsg('msg-wifi', d.error, true);
-    else duracionTotal = min * 60;
+    if (!d.ok) { mostrarMsg('msg-wifi', d.error, true); return; }
+    contadorCorriendo = true;
+    contadorRestante  = min * 60;
+    contadorTotal     = min * 60;
+    contadorMinutos   = min;
+    renderContador();
   } catch(e) { mostrarConexionError(); }
 }
 
@@ -305,63 +348,56 @@ async function iniciarCustom() {
 }
 
 async function parar() {
-  try { await post('/api/parar'); }
-  catch(e) { mostrarConexionError(); }
+  try {
+    await post('/api/parar');
+    contadorCorriendo = false;
+    contadorRestante  = 0;
+    renderApagado();
+  } catch(e) { mostrarConexionError(); }
 }
 
 async function confirmarEmergencia() {
   if (confirm('Confirmar PARADA DE EMERGENCIA?')) {
-    try { await post('/api/emergencia'); }
-    catch(e) { mostrarConexionError(); }
+    try {
+      await post('/api/emergencia');
+      contadorCorriendo = false;
+      contadorRestante  = 0;
+      renderApagado();
+    } catch(e) { mostrarConexionError(); }
   }
 }
 
 // ============================================
-//   POLLING DE ESTADO
+//   POLLING — contador local + sync cada 5s
 // ============================================
 function iniciarPolling() {
+  setInterval(tickContador, 1000);
   actualizarEstado();
-  intervaloEstado = setInterval(actualizarEstado, 1000);
+  setInterval(actualizarEstado, 5000);
 }
 
 async function actualizarEstado() {
   try {
     const d = await get('/api/estado');
-    const badge = document.getElementById('badge-conexion');
-    badge.textContent = 'Conectado';
-    badge.className = 'badge-conexion online';
-
-    const disp  = document.getElementById('tiempo-display');
-    const label = document.getElementById('estado-label');
-    const barra = document.getElementById('barra');
-
+    document.getElementById('badge-conexion').textContent = 'Conectado';
+    document.getElementById('badge-conexion').className   = 'badge-conexion online';
     if (d.corriendo) {
-      const min = Math.floor(d.restante / 60);
-      const seg = d.restante % 60;
-      disp.textContent  = String(min).padStart(2,'0') + ':' + String(seg).padStart(2,'0');
-      disp.className    = 'estado-numero';
-      label.textContent = 'Corriendo — ' + d.minutos + ' min';
-      const pct = duracionTotal > 0 ? Math.max(0, (d.restante / duracionTotal) * 100) : 0;
-      barra.style.width = pct + '%';
-      ['btn5','btn10','btn15'].forEach(id => {
-        document.getElementById(id).classList.remove('activo');
-      });
-      const btnId = 'btn' + d.minutos;
-      if (document.getElementById(btnId)) document.getElementById(btnId).classList.add('activo');
+      contadorCorriendo = true;
+      contadorRestante  = d.restante;
+      contadorMinutos   = d.minutos;
+      if (contadorTotal === 0) contadorTotal = d.minutos * 60;
+      renderContador();
     } else {
-      disp.textContent  = '--:--';
-      disp.className    = 'estado-numero apagado';
-      label.textContent = 'Cabina apagada';
-      barra.style.width = '0%';
-      duracionTotal = 0;
-      ['btn5','btn10','btn15'].forEach(id => document.getElementById(id).classList.remove('activo'));
+      contadorCorriendo = false;
+      contadorTotal     = 0;
+      renderApagado();
     }
   } catch(e) {
-    const badge = document.getElementById('badge-conexion');
-    badge.textContent = 'Sin conexion';
-    badge.className = 'badge-conexion offline';
+    document.getElementById('badge-conexion').textContent = 'Sin conexion';
+    document.getElementById('badge-conexion').className   = 'badge-conexion offline';
   }
 }
+
 
 // ============================================
 //   CONFIGURACION
