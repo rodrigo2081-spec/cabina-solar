@@ -379,7 +379,7 @@ async function confirmarEmergencia() {
 function iniciarPolling() {
   setInterval(tickContador, 1000);
   actualizarEstado();
-  setInterval(actualizarEstado, 5000);
+  setInterval(actualizarEstado, 2000);
 }
 
 async function actualizarEstado() {
